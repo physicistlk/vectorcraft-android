@@ -8,7 +8,7 @@ and egui interface, packaged as a NativeActivity APK for sideloading on arm64 de
 | Upstream project | [`storytold/vectorcraft`](https://github.com/storytold/vectorcraft) — Apache-2.0 OR MIT |
 | Pinned commit | `f4922aa7` (upstream version `0.24.1`) |
 | Android package | `ai.storyteller.vectorcraft` |
-| Published APK | `vectorcraft-0.24.1-arm64-v8a-20261118.apk` — 52.3 MB, arm64-v8a, signed (2026-11-18) |
+| Published APK | `vectorcraft-0.24.1-arm64-v8a-20261128.apk` — 52.3 MiB, arm64-v8a, signed (2026-11-28) |
 | APK sha256 | `10dddbd70427386e4455150383c12807dd7fcfcc6bb11917e1ac973d4ccfe713` |
 | Upstream files changed | No upstream files changed — the port is `apps/vectorcraft-android/` alone, so there is nothing to apply |
 | New port crate | `apps/vectorcraft-android/` — 1088 lines of Rust plus resources |

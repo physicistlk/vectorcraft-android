@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-11-28 — Rebuilt and republished (physical-mouse right-click round)
+
+| | |
+|---|---|
+| APK | `vectorcraft-0.24.1-arm64-v8a-20261128.apk` — sha256 `10dddbd70427386e4455150383c12807dd7fcfcc6bb11917e1ac973d4ccfe713` (built 2026-11-28, locally signed) |
+| Upstream pin | `68b68a30acad9b3d8a72802b35f43b82e2bd7d3a` (upstream `0.18.0`) — was `2ac3ba2` (`0.9.0`) |
+| Package | `ai.storyteller.vectorcraft` — versionName `0.24.1`, minSdk 26, targetSdk 35 |
+| ABI | `arm64-v8a` only |
+| ELF page alignment | `0x4000` (16 KB) — Android 16 compatible |
+
+### Changed
+- Rebuilt and republished so the current binary is easy to identify by date. No upstream
+  version change and no port source change: this APK is byte-identical to the previous build
+  and carries the same code, including the physical-mouse fix (an external mouse's right
+  button is a real secondary click; long-press-to-menu no longer applies to a mouse).
+
 ## 2026-11-18 — Physical mouse: real secondary click
 
 | | |
