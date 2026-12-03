@@ -21,6 +21,11 @@ crate-type = ["cdylib"]
 # the version android-activity itself depends on, so this unifies rather than compiling a second
 # layer.
 jni = "0.22"
+# The host file service this shell supplies (`src/files.rs`) and the clipboard trait
+# (`src/clipboard.rs`): `craft::host::{Files, PickRequest}` and
+# `craft::platform::clipboard::ClipboardBackend`. The facade's features are unified with
+# `vectorcraft-ui-egui`'s, which already enables `platform` and `platform-clipboard`.
+craft = { workspace = true }
 vectorcraft-engine = { workspace = true }
 vectorcraft-ui-egui = { workspace = true }
 # Fonts: the shell registers Android's own font files and VectorCraft's Fonts folder

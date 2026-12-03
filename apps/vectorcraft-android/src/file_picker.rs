@@ -4,30 +4,23 @@
 //!
 //! VectorCraft has no Java, so it cannot show Android's own file picker: the
 //! Storage Access Framework needs `startActivityForResult` and
-//! `android-activity` 0.6 does not expose it. The desktop shells fill
-//! `Services::pick_open`/`pick_save`/`pick_folder` with `rfd` (native dialogs);
-//! Android has no equivalent, so this module draws the picker with egui instead.
+//! `android-activity` 0.6 does not expose it. The desktop shells reach every dialog
+//! through `craft::host::Files` (craft-dialogs over `rfd`); Android has no equivalent,
+//! so this module draws the picker with egui instead and [`crate::files`] implements
+//! `Files` over it.
 //!
 //! # How it plugs in
 //!
-//! VectorCraft's dialogs do not block the frame. [`PickRequest`]s go through
-//! [`Services::start_pick`]: the host is handed the request and returns a
-//! `Receiver`; the app keeps running, and each frame [`crate::picks::poll`] looks
-//! on that receiver. When paths arrive, **what asked runs again** on the document
-//! it asked for and gets the path at once. An empty answer means cancelled.
+//! VectorCraft's dialogs do not block the frame. A [`request`] queues a dialog and
+//! returns a [`Receiver`]; the app keeps running, and each frame the shell calls
+//! [`draw`], which answers on that receiver once the user chooses. An empty answer
+//! means cancelled. [`crate::files::AndroidFiles`] turns the paths into a
+//! `Picked::Paths` or `Picked::Saved` and the app's `file_asks::poll` runs the
+//! follow-up.
 //!
-//! So the contract is: [`start`] stashes the request and returns the receiver, and
-//! a later frame's [`draw`] sends the answer. That is exactly what this module
-//! does, and it is why the picker can be an ordinary egui window.
-//!
-//! [`PickRequest`]s are only shown this way when the app is running as an *entry*
-//! (a command, a dialog's OK, a panel button) — which every real menu item is.
-//! `picks::ask` consults `Services::start_pick` only after `picks::can`, and `can`
-//! looks at `pick_open`/`pick_save`/`pick_open_multi`/`pick_folder`, so the shell
-//! registers all four as well; they return `None`, i.e. cancelled. They are only
-//! ever reached off an entry (a code path that asks for a dialog outside a
-//! command), where a dialog shown in line would hold the window — so returning
-//! cancelled is the safe answer there, not a stub standing in for the picker.
+//! One dialog per window: the pending dialog is a **thread-local**, not a global. A
+//! second window of the same app is a second `android_main` on a thread of its own, and
+//! a global would give the two windows one shared dialog.
 //!
 //! # Permissions
 //!
@@ -45,12 +38,8 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, Sender};
-
-use vectorcraft_ui_egui::FileFilter;
-use vectorcraft_ui_egui::picks::{PickAnswer, PickRequest};
 
 /// The app's external files directory, captured in `android_main`.
 pub static EXT_DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -58,7 +47,7 @@ pub static EXT_DIR: OnceLock<PathBuf> = OnceLock::new();
 const SHARED_ROOT: &str = "/storage/emulated/0";
 
 /// Which dialog is open.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     /// One file to open.
     Open,
@@ -73,24 +62,18 @@ pub enum Kind {
 /// The dialog being shown: what was asked, and how to answer it.
 struct Pending {
     kind: Kind,
+    /// The title the request named.
+    title: String,
     /// Extensions the listing is filtered to (none: every file).
     extensions: Option<Vec<String>>,
-    /// Where the answer goes; the app polls it once a frame.
-    answer: Option<Sender<PickAnswer>>,
-}
-
-/// The picker's state, shared with the shell that draws it.
-#[derive(Default)]
-pub struct Shared {
-    pending: Option<Pending>,
     /// Directory being browsed.
     dir: PathBuf,
     /// File name for a Save dialog.
     name: String,
-    /// A message to show inside the picker (usually a permission problem).
-    note: Option<String>,
     /// Chosen files, for a multi-select Open.
     picked: Vec<PathBuf>,
+    /// A message to show inside the picker (usually a permission problem).
+    note: Option<String>,
     /// Whether the starting directory was already applied.
     started: bool,
     /// List every file, whatever the app's type filter says — the desktop dialogs'
@@ -101,6 +84,8 @@ pub struct Shared {
     roots: Option<Vec<(String, PathBuf, bool)>>,
     /// The browsed folder, read once per visit rather than once per frame.
     listing: Option<Listing>,
+    /// Where the answer goes; the app polls it once a frame.
+    answer: Option<Sender<Vec<PathBuf>>>,
 }
 
 /// One folder's entries, kept between frames.
@@ -110,51 +95,67 @@ struct Listing {
     entries: Result<(Vec<PathBuf>, Vec<PathBuf>), String>,
 }
 
-/// Build the state the shell draws from.
-pub fn channel() -> Rc<RefCell<Shared>> {
-    Rc::new(RefCell::new(Shared::default()))
+thread_local! {
+    /// The dialog *this* window is showing. One per thread; see the module docs.
+    static PENDING: RefCell<Option<Pending>> = const { RefCell::new(None) };
+}
+
+/// Queue a dialog and return the receiver its answer arrives on.
+///
+/// A dialog already open in *this* window is answered "cancelled" first; the app can
+/// only use one answer at a time, and leaving the old request waiting would strand it.
+pub fn request(kind: Kind, title: &str, extensions: Option<Vec<String>>, suggested: Option<String>) -> Receiver<Vec<PathBuf>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    PENDING.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if let Some(prev) = slot.take()
+            && let Some(tx) = prev.answer
+        {
+            let _ = tx.send(Vec::new());
+        }
+        *slot = Some(Pending {
+            kind,
+            title: title.to_string(),
+            extensions,
+            dir: PathBuf::new(),
+            name: suggested.unwrap_or_default(),
+            picked: Vec::new(),
+            note: None,
+            started: false,
+            show_all: false,
+            roots: None,
+            listing: None,
+            answer: Some(tx),
+        });
+    });
+    rx
+}
+
+/// Whether this window has a dialog waiting to be drawn.
+#[allow(dead_code, reason = "the port's shell asks the picker directly; a caller with its own frame loop reads this")]
+pub fn is_open() -> bool {
+    PENDING.with(|slot| slot.borrow().is_some())
+}
+
+/// Close this window's dialog, if any, answering "cancelled" — for a shell that is
+/// quitting while one is open, or a pick the service forgot.
+pub fn cancel() {
+    PENDING.with(|slot| {
+        if let Some(pending) = slot.borrow_mut().take()
+            && let Some(tx) = pending.answer
+        {
+            let _ = tx.send(Vec::new());
+        }
+    });
 }
 
 /// Every extension the filters offer, or `None` when they offer none (then every
-/// file is listed).
-fn extensions_of(filters: &[(&'static str, &'static [&'static str])]) -> Option<Vec<String>> {
+/// file is listed). Only the tests use it now: [`crate::files`] builds the list from a
+/// `PickRequest`'s filters directly.
+#[cfg(test)]
+fn extensions_of(filters: &[(&str, &[&str])]) -> Option<Vec<String>> {
     let exts: Vec<String> = filters.iter().flat_map(|(_, e)| e.iter().map(|s| (*s).to_string())).collect();
     (!exts.is_empty()).then_some(exts)
-}
-
-/// The same, for the owned filter shape upstream moved to: a label and the extensions
-/// it covers, both owned strings.
-fn extensions_of_owned(filters: &[FileFilter]) -> Option<Vec<String>> {
-    let exts: Vec<String> = filters.iter().flat_map(|(_, e)| e.iter().cloned()).collect();
-    (!exts.is_empty()).then_some(exts)
-}
-
-/// The `Services::start_pick` body: queue the request, return the receiver at once.
-pub fn start(shared: &Rc<RefCell<Shared>>, request: PickRequest) -> Option<Receiver<PickAnswer>> {
-    let (kind, extensions, suggested) = match &request {
-        PickRequest::Open(pick) => (Kind::Open, extensions_of_owned(&pick.filters), None),
-        PickRequest::OpenMany => {
-            let place: Vec<_> = vectorcraft_engine::cmd::fileio::place_filters().collect();
-            (Kind::OpenMany, extensions_of(&place), None)
-        }
-        PickRequest::Save(pick) => (Kind::Save, None, Some(pick.name.clone())),
-        PickRequest::Folder => (Kind::Folder, None, None),
-    };
-    let (tx, rx) = std::sync::mpsc::channel();
-    let mut s = shared.borrow_mut();
-    s.pending = Some(Pending { kind, extensions, answer: Some(tx) });
-    // A dialog already open is answered first; this one takes its place.
-    s.name = suggested.unwrap_or_default();
-    s.picked.clear();
-    s.started = false;
-    s.note = None;
-    // Re-probe and re-read for every dialog. Cached for the app's lifetime, a permission
-    // granted in Settings — or a folder whose first read failed — would keep its old
-    // answer until the app was killed, which looks exactly like the picker ignoring the
-    // grant.
-    s.roots = None;
-    s.listing = None;
-    Some(rx)
 }
 
 /// `<external storage>/Android/media/<package>`: the app's own media folder.
@@ -223,7 +224,6 @@ pub fn register_fonts() {
         log::warn!("fonts: no VectorCraft Fonts folder to register; adding fonts will fail");
     }
 }
-
 
 /// The derivation, on its own so it can be pinned by a test: `…/Android/data/<package>/files`
 /// → `…/Android/media/<package>`.
@@ -318,57 +318,53 @@ fn file_label(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
 }
 
-fn title(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Open => "Open — Android",
-        Kind::OpenMany => "Place — Android",
-        Kind::Save => "Save As — Android",
-        Kind::Folder => "Choose Folder — Android",
-    }
-}
-
-/// Draw the picker if a dialog is queued. Called from the shell after the app's own
-/// `ui`, so the window floats on top of the editor.
-pub fn draw(ctx: &egui::Context, shared: &Rc<RefCell<Shared>>) {
-    let mut s = shared.borrow_mut();
-    let Some(kind) = s.pending.as_ref().map(|p| p.kind) else {
+/// Draw the picker if this window has a dialog queued. Called from the shell each frame
+/// after the app, so the window floats on top of the editor.
+pub fn draw(ctx: &egui::Context) {
+    // Taken out for the duration rather than borrowed, so nothing in here can trip over a
+    // re-entrant borrow; it is put back below while the user has not answered.
+    let Some(mut pending) = PENDING.with(|slot| slot.borrow_mut().take()) else {
         return;
     };
+    let kind = pending.kind;
     // First frame: pick a starting directory.
-    if !s.started {
-        s.started = true;
-        s.dir = default_dir();
-        if kind == Kind::Save && s.name.is_empty() {
-            s.name = "untitled.svg".to_string();
+    if !pending.started {
+        pending.started = true;
+        pending.dir = default_dir();
+        if kind == Kind::Save && pending.name.is_empty() {
+            pending.name = "untitled.svg".to_string();
         }
     }
 
-    let mut answer: Option<PickAnswer> = None;
+    let mut answer: Option<Vec<PathBuf>> = None;
     let mut cancel = false;
     let mut navigate: Option<PathBuf> = None;
     // Set by Refresh: the caches must not be written back at the end of the frame.
     let mut refresh = false;
 
-    let dir = s.dir.clone();
+    let dir = pending.dir.clone();
     // Probe the roots once, not six `read_dir`s every frame.
-    if s.roots.is_none() {
-        s.roots = Some(roots().into_iter().map(|(label, path)| {
-            let ok = readable(&path);
-            (label, path, ok)
-        }).collect());
+    if pending.roots.is_none() {
+        pending.roots = Some(
+            roots()
+                .into_iter()
+                .map(|(label, path)| {
+                    let ok = readable(&path);
+                    (label, path, ok)
+                })
+                .collect(),
+        );
     }
     // Read the folder once per visit rather than once per frame: the type filter then runs
     // over memory, and the picker can say how many files it is hiding.
-    if s.listing.as_ref().is_none_or(|l| l.dir != dir) {
-        s.listing = Some(Listing { dir: dir.clone(), entries: entries(&dir) });
+    if pending.listing.as_ref().is_none_or(|l| l.dir != dir) {
+        pending.listing = Some(Listing { dir: dir.clone(), entries: entries(&dir) });
     }
-    let roots_now = s.roots.clone().unwrap_or_default();
-    // Read before the window: the file loop filters by it while mutating `s`.
-    let show_all = s.show_all;
-    // Moved out while the window draws, so the closure can hold these and `s` at once.
-    let listing = s.listing.take();
-    let exts = s.pending.as_ref().and_then(|p| p.extensions.clone());
+    let roots_now = pending.roots.clone().unwrap_or_default();
+    let listing = pending.listing.take();
+    let exts = pending.extensions.clone();
     let multi = kind == Kind::OpenMany;
+    let show_all = pending.show_all;
     let all_files: &[PathBuf] = match listing.as_ref().map(|l| &l.entries) {
         Some(Ok((_, files))) => files,
         _ => &[],
@@ -384,8 +380,9 @@ pub fn draw(ctx: &egui::Context, shared: &Rc<RefCell<Shared>>) {
     // egui considers safe (it excludes an OS status bar where the backend reports one).
     let screen = ctx.content_rect();
     let (w, h) = ((screen.width() * 0.92).min(720.0), (screen.height() * 0.82).min(620.0));
+    let title = pending.title.clone();
 
-    egui::Window::new(title(kind))
+    egui::Window::new(title)
         .collapsible(false)
         .resizable(true)
         .default_width(w)
@@ -406,7 +403,7 @@ pub fn draw(ctx: &egui::Context, shared: &Rc<RefCell<Shared>>) {
                         if *ok {
                             navigate = Some(path.clone());
                         } else {
-                            s.note = Some(format!(
+                            pending.note = Some(format!(
                                 "{label} can't be read. Grant \u{201C}All files access\u{201D} in Settings \u{25B8} Apps \u{25B8} VectorCraft \u{25B8} Special access, then reopen this dialog."
                             ));
                         }
@@ -438,8 +435,8 @@ pub fn draw(ctx: &egui::Context, shared: &Rc<RefCell<Shared>>) {
             // "All files"; without one, anything the app's filter list omits is invisible
             // with no hint that it exists.
             ui.horizontal_wrapped(|ui| {
-                ui.checkbox(&mut s.show_all, "Show all files");
-                if hidden > 0 && !s.show_all {
+                ui.checkbox(&mut pending.show_all, "Show all files");
+                if hidden > 0 && !pending.show_all {
                     ui.colored_label(
                         egui::Color32::from_rgb(150, 150, 150),
                         format!("{hidden} file(s) hidden by the file-type filter"),
@@ -447,7 +444,7 @@ pub fn draw(ctx: &egui::Context, shared: &Rc<RefCell<Shared>>) {
                 }
             });
 
-            if let Some(note) = &s.note {
+            if let Some(note) = &pending.note {
                 ui.colored_label(egui::Color32::from_rgb(220, 160, 60), note);
             }
 
@@ -482,20 +479,20 @@ pub fn draw(ctx: &egui::Context, shared: &Rc<RefCell<Shared>>) {
                     }
                     if kind != Kind::Folder {
                         for f in files.iter().filter(|f| show_all || keep(f, exts.as_ref())) {
-                            let chosen = s.picked.iter().any(|p| p == f);
+                            let chosen = pending.picked.iter().any(|p| p == f);
                             let mark = if chosen { "\u{2611}" } else { "\u{2610}" };
                             let label = if multi { format!("{mark} {}", file_label(f)) } else { format!("   {}", file_label(f)) };
                             if ui.button(label).clicked() {
                                 if kind == Kind::Save {
-                                    s.name = file_label(f);
+                                    pending.name = file_label(f);
                                 } else if multi {
                                     if chosen {
-                                        s.picked.retain(|p| p != f);
+                                        pending.picked.retain(|p| p != f);
                                     } else {
-                                        s.picked.push(f.clone());
+                                        pending.picked.push(f.clone());
                                     }
                                 } else {
-                                    answer = Some(vec![f.to_string_lossy().to_string()]);
+                                    answer = Some(vec![f.clone()]);
                                 }
                             }
                         }
@@ -511,32 +508,32 @@ pub fn draw(ctx: &egui::Context, shared: &Rc<RefCell<Shared>>) {
             ui.horizontal_wrapped(|ui| match kind {
                 Kind::Save => {
                     ui.label("File name:");
-                    ui.add(egui::TextEdit::singleline(&mut s.name).desired_width((w - 260.0).max(160.0)));
+                    ui.add(egui::TextEdit::singleline(&mut pending.name).desired_width((w - 260.0).max(160.0)));
                     if ui.button("Save").clicked() {
-                        let name = s.name.trim().to_string();
+                        let name = pending.name.trim().to_string();
                         if name.is_empty() {
-                            s.note = Some("Enter a file name.".to_string());
+                            pending.note = Some("Enter a file name.".to_string());
                         } else {
-                            answer = Some(vec![dir.join(name).to_string_lossy().to_string()]);
+                            answer = Some(vec![dir.join(name)]);
                         }
                     }
                 }
                 Kind::Folder => {
                     if ui.button("Choose this folder").clicked() {
-                        answer = Some(vec![dir.to_string_lossy().to_string()]);
+                        answer = Some(vec![dir.clone()]);
                     }
                 }
                 Kind::OpenMany => {
-                    let n = s.picked.len();
+                    let n = pending.picked.len();
                     let label = if n == 0 { "Place".to_string() } else { format!("Place {n} file(s)") };
                     if ui.add_enabled(n > 0, egui::Button::new(label)).clicked() {
-                        answer = Some(s.picked.iter().map(|p| p.to_string_lossy().to_string()).collect());
+                        answer = Some(pending.picked.clone());
                     }
                 }
                 Kind::Open => {
                     if ui.button("Open").clicked() {
                         // A file has to be tapped in the list above for an Open dialog.
-                        s.note = Some("Tap a file to open it.".to_string());
+                        pending.note = Some("Tap a file to open it.".to_string());
                     }
                 }
             });
@@ -555,35 +552,33 @@ pub fn draw(ctx: &egui::Context, shared: &Rc<RefCell<Shared>>) {
     // Refresh clears both caches instead of keeping this frame's answer, so the probe and
     // the folder read run again — that is the whole point of the button.
     if refresh {
-        s.roots = None;
-        s.listing = None;
-        s.note = None;
+        pending.roots = None;
+        pending.listing = None;
+        pending.note = None;
     } else {
-        s.listing = listing;
+        pending.listing = listing;
     }
 
     if let Some(dir) = navigate {
-        s.dir = dir;
-        s.note = None;
+        pending.dir = dir;
+        pending.note = None;
     }
     if let Some(paths) = answer {
-        if let Some(pending) = s.pending.take()
-            && let Some(tx) = pending.answer
-        {
+        if let Some(tx) = pending.answer.take() {
             let _ = tx.send(paths);
         }
-        s.picked.clear();
-    } else if cancel {
+        pending.picked.clear();
+        return;
+    }
+    if cancel {
         // Cancelled: an empty answer is what the app reads as one.
-        if let Some(pending) = s.pending.take()
-            && let Some(tx) = pending.answer
-        {
+        if let Some(tx) = pending.answer.take() {
             let _ = tx.send(Vec::new());
         }
-        s.picked.clear();
+        return;
     }
-    // The app looks at the receiver once a second while it waits; this keeps the
-    // picker itself responsive between those frames.
+    // Still open: it stays this window's dialog, and keeps asking for frames itself.
+    PENDING.with(|slot| *slot.borrow_mut() = Some(pending));
     ctx.request_repaint();
 }
 
@@ -655,10 +650,7 @@ mod tests {
     #[test]
     fn the_usb_visible_root_is_derived_from_the_app_folder() {
         let ext = Path::new("/storage/emulated/0/Android/data/ai.storyteller.vectorcraft/files");
-        assert_eq!(
-            media_dir_from(ext),
-            Some(PathBuf::from("/storage/emulated/0/Android/media/ai.storyteller.vectorcraft"))
-        );
+        assert_eq!(media_dir_from(ext), Some(PathBuf::from("/storage/emulated/0/Android/media/ai.storyteller.vectorcraft")));
         assert_eq!(media_dir_from(Path::new("/nowhere")), None, "a path without the Android layout has no media folder");
     }
 
@@ -676,42 +668,5 @@ mod tests {
         ] {
             assert!(!is_shared_storage(Path::new(d)), "{d} is the app's own");
         }
-    }
-
-    /// What the picker is actually handed, end to end: run the real `file.open` command
-    /// and capture the `PickRequest` the app builds. This is the filter list the picker
-    /// must list `.ai` under, so testing [`fileio::open_filters`] directly would not have
-    /// caught a route that asked with a narrower one.
-    #[test]
-    fn file_open_hands_the_picker_filters_that_include_ai() {
-        use crate::android_services;
-        use std::sync::mpsc;
-        use vectorcraft_ui_egui::VectorcraftApp;
-
-        let seen: Rc<RefCell<Vec<PickRequest>>> = Rc::default();
-        let recorder = seen.clone();
-        // `super::channel()` is this module's picker state, not a message channel.
-        let mut services = android_services(super::channel());
-        // Stand in for the picker: record what was asked, answer "still waiting".
-        services.start_pick = Some(Box::new(move |request: PickRequest| {
-            recorder.borrow_mut().push(request);
-            let (_tx, rx) = mpsc::channel::<PickAnswer>();
-            Some(rx)
-        }));
-        let mut app = VectorcraftApp::new(vectorcraft_engine::Session::new(), services);
-        // The command runs as an "entry", which is what lets the app ask the host at all.
-        let out = app.run("file.open", serde_json::json!({}));
-
-        // The dialog is deferred, so the command gives up for now — `Err("cancelled")` is the
-        // contract, and `picks::poll` scrubs that status while the picker is open. What
-        // matters is that the host was asked, and with which filters.
-        assert_eq!(out, Err("cancelled".to_string()), "a deferred dialog leaves the command cancelled for now");
-        let asked = seen.borrow();
-        assert_eq!(asked.len(), 1, "file.open asked the host for exactly one dialog: {asked:?}");
-        let PickRequest::Open(pick) = &asked[0] else {
-            panic!("file.open asks to open a file, not {:?}", asked[0]);
-        };
-        let exts = extensions_of_owned(&pick.filters).expect("the Open dialog filters offer extensions");
-        assert!(exts.iter().any(|e| e == "ai"), "file.open's filters must offer .ai: {exts:?}");
     }
 }

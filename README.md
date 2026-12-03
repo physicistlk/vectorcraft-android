@@ -6,12 +6,12 @@ and egui interface, packaged as a NativeActivity APK for sideloading on arm64 de
 | | |
 |---|---|
 | Upstream project | [`storytold/vectorcraft`](https://github.com/storytold/vectorcraft) — Apache-2.0 OR MIT |
-| Pinned commit | `f4922aa7` (upstream version `0.24.1`) |
+| Pinned commit | `89be1ce0f3f7` (upstream version `0.25.1`) |
 | Android package | `ai.storyteller.vectorcraft` |
-| Published APK | `vectorcraft-0.24.1-arm64-v8a-20261128.apk` — 52.3 MiB, arm64-v8a, signed (2026-11-28) |
-| APK sha256 | `10dddbd70427386e4455150383c12807dd7fcfcc6bb11917e1ac973d4ccfe713` |
-| Upstream files changed | No upstream files changed — the port is `apps/vectorcraft-android/` alone, so there is nothing to apply |
-| New port crate | `apps/vectorcraft-android/` — 1088 lines of Rust plus resources |
+| Published APK | `vectorcraft-0.25.1-arm64-v8a-20261202.apk` — 104.9 MiB, arm64-v8a, signed (2026-12-02) |
+| APK sha256 | `d4f9787924a544f5fa034f28f096db241bab009f7db8ebd148061224bad59fde` |
+| Upstream files changed | 2 files: `Cargo.toml` (the vendored `winit`/`rfd` paths) and `Cargo.lock` (their path packages and the new crate) — see [`patches/`](patches/); `vendor/winit/` and `vendor/rfd/` are shipped as directories, not in the patch |
+| New port crate | `apps/vectorcraft-android/` — 2542 lines of Rust plus resources |
 
 ## What this repository is
 

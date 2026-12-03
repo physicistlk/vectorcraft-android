@@ -79,19 +79,17 @@
 //! crate's `BUNDLED` fonts are `include_bytes!`d, so text works with no system font
 //! folder at all.
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use vectorcraft_engine::Session;
 use vectorcraft_ui_egui::graphics::GraphicsLoss;
-use vectorcraft_ui_egui::picks::PickRequest;
-use vectorcraft_ui_egui::{FilePick, Services, UiState, VectorcraftApp};
+use vectorcraft_ui_egui::{Services, UiState, VectorcraftApp};
 
 mod clipboard;
 mod file_picker;
+mod files;
 mod prefs_watch;
 mod intents;
 mod modifiers;
@@ -126,31 +124,19 @@ fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
     vectorcraft_engine::cmd::fileio::write_atomic(Path::new(path), bytes).map_err(|e| e.to_string())
 }
 
-/// The platform-neutral half of the desktop `services()`, plus the file picker.
+/// The platform-neutral half of the desktop `services()`.
 ///
 /// Read and write carry the whole Save and Export path, because the app's own folder
-/// is always reachable. `start_pick` is what makes the dialogs reachable at all.
-///
-/// `picks::can` looks at `pick_open`/`pick_save`/`pick_open_multi`/`pick_folder`
-/// *before* it will consult `start_pick`, so all four must be registered for a dialog
-/// to be asked for. They answer "cancelled": they are reached only off an entry, where
-/// a dialog shown in line would hold the window, and the picker itself is `start_pick`.
-fn android_services(shared: Rc<RefCell<file_picker::Shared>>) -> Services {
+/// is always reachable. File dialogs no longer come through `Services` at all: the app
+/// asks `craft::host::Files`, which this port supplies in [`files`] over the in-app
+/// picker. The clipboard is the Android one, plain text only (see [`clipboard`]).
+fn android_services() -> Services {
     Services {
         read: Some(Box::new(|p: &str| std::fs::read(p).map_err(|e| e.to_string()))),
         write: Some(Box::new(write_file)),
         // Background Save and Export write from a worker thread.
         write_shared: Some(std::sync::Arc::new(write_file)),
-        pick_open: Some(Box::new(|_: &FilePick| None)),
-        pick_save: Some(Box::new(|_: &FilePick| None)),
-        pick_open_multi: Some(Box::new(Vec::new)),
-        pick_folder: Some(Box::new(|| None)),
-        // The real dialog: queue the request, draw it with egui, answer on the receiver.
-        start_pick: Some(Box::new(move |request: PickRequest| file_picker::start(&shared, request))),
-        // Paste's menu item and its enablement read the system clipboard: plain text here, the
-        // formats (SVG, PDF, PNG) are still the desktop's `system_clipboard` implementation.
-        clipboard_read: Some(Box::new(clipboard::text)),
-        system_clipboard: Some(Box::new(clipboard::SystemClipboard::default())),
+        clipboard: Some(Box::new(clipboard::SystemClipboard::default())),
         ..Default::default()
     }
 }
@@ -278,8 +264,22 @@ pub fn android_main(app: winit::platform::android::activity::AndroidApp) {
             "VectorCraft",
             options,
             Box::new(|cc| {
-                let shared = file_picker::channel();
-                let mut app = VectorcraftApp::new(Session::new(), android_services(shared.clone()));
+                let mut app = VectorcraftApp::new(Session::new(), android_services());
+                // The host the app reads its services through: the file service is this
+                // port's picker (`files`), the clipboard is `Services::clipboard`, and the
+                // catalogs are VectorCraft's own. It is installed on the context so the
+                // features that look the host up there (`Host::try_of_ctx`) find it.
+                let files = Arc::new(files::AndroidFiles::new());
+                let host = craft::host::Host::builder(craft::host::AppInfo {
+                    id: vectorcraft_ui_egui::os_window::SETTINGS_APP_ID,
+                    name: vectorcraft_ui_egui::os_window::name(),
+                    version: vectorcraft_ui_egui::os_window::version(),
+                })
+                .i18n(vectorcraft_ui_egui::i18n::shared())
+                .files(files.clone())
+                .build();
+                host.clone().install(&cc.egui_ctx);
+                app.host = Arc::new(host);
                 load_prefs(&mut app, saved_prefs());
                 // User Defined swatch and graphic style libraries live next to the preferences.
                 app.session.swatch_libraries.set_user_dir(user_dir("Swatches"));
@@ -287,17 +287,13 @@ pub fn android_main(app: winit::platform::android::activity::AndroidApp) {
                 app.session.libraries.set_dir(user_dir("Libraries"));
                 // Data Recovery copies too, so unsaved work survives the app being killed.
                 app.session.recovery.set_default_folder(user_dir("Data Recovery"));
-                // No caption buttons. `custom_titlebar` is what turns the app bar into a
-                // *window* title bar: minimize/maximize/close at its right end, a drag area
-                // that moves the window and resize zones along its edges. None of that means
-                // anything on Android, where the surface is always fullscreen and there is no
-                // OS window to move or resize. Leaving it off keeps the app bar itself (brand
-                // mark, Home, menus, search, workspace switcher) and drops the buttons.
-                app.custom_titlebar = false;
-                // With it off, `chrome::system_title_bar` would fall through to this preference
-                // and claim the OS draws the title bar — which on Android it never does; the
-                // only visible effect would be losing the brand mark. It is a Windows/Linux
-                // switch, so the Android build holds it off.
+                // No caption buttons: on Android the surface is always fullscreen and there is
+                // no OS window to move or resize, so the app bar keeps its brand mark, Home,
+                // menus, search and workspace switcher and draws no window controls.
+                //
+                // The System Title Bar preference is a Windows/Linux switch; on Android the OS
+                // never draws a title bar, and leaving it on would only drop the brand mark, so
+                // the Android build holds it off.
                 app.session.prefs.system_title_bar = false;
                 let loss = GraphicsLoss::default();
                 if let Some(rs) = &cc.wgpu_render_state {
@@ -309,7 +305,7 @@ pub fn android_main(app: winit::platform::android::activity::AndroidApp) {
                 } else {
                     log::warn!("no wgpu render state");
                 }
-                Ok(Box::new(Shell { inner: app, loss, shared, mods: modifiers::Tracked::default(), prefs: prefs_watch::Writer::new(prefs_file(), PREFS_EVERY), pending_launch: intents::launch() }))
+                Ok(Box::new(Shell { inner: app, loss, mods: modifiers::Tracked::default(), prefs: prefs_watch::Writer::new(prefs_file(), PREFS_EVERY), pending_launch: intents::launch() }))
             }),
         )
     });
@@ -334,8 +330,6 @@ struct Shell {
     inner: VectorcraftApp,
     /// Reported by wgpu when the window's graphics device is lost (a driver reset).
     loss: GraphicsLoss,
-    /// The in-app file picker's state, drawn after the app so it floats above it.
-    shared: Rc<RefCell<file_picker::Shared>>,
     /// Shift/Ctrl/Alt, tracked by hand: Android's winit reports no `ModifiersChanged` at all, so
     /// without this every modifier shortcut is dead.
     mods: modifiers::Tracked,
@@ -376,12 +370,12 @@ impl eframe::App for Shell {
         if let Some(launch) = self.pending_launch.take() {
             match launch {
                 intents::LaunchIntent::OpenFile(path) => {
-                    vectorcraft_ui_egui::io::open_path(&mut self.inner, path.to_string_lossy().as_ref());
+                    let _ = vectorcraft_ui_egui::io::open_path(&mut self.inner, path.to_string_lossy().as_ref());
                 }
                 intents::LaunchIntent::ImportText(text) => {
                     let path = std::env::temp_dir().join("shared.txt");
                     if std::fs::write(&path, text).is_ok() {
-                        vectorcraft_ui_egui::io::open_path(&mut self.inner, path.to_string_lossy().as_ref());
+                        let _ = vectorcraft_ui_egui::io::open_path(&mut self.inner, path.to_string_lossy().as_ref());
                     }
                 }
             }
@@ -399,7 +393,7 @@ impl eframe::App for Shell {
             let bytes = prefs_bytes(&self.inner);
             self.prefs.store(&bytes);
         }
-        self.inner.logic(ctx);
+        self.inner.tick(ctx);
         self.quit_if_asked();
     }
 
@@ -423,13 +417,15 @@ impl eframe::App for Shell {
         // because the backend never reports Modifiers, so they are still ordinary key
         // presses here (see `clipboard::shortcuts`).
         clipboard::shortcuts(raw);
-        self.inner.raw_input_hook(ctx, raw);
+        self.inner.raw_input(ctx, raw);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.inner.ui(ui);
-        // After the app, so the picker floats above the editor.
-        file_picker::draw(ui.ctx(), &self.shared);
+        // After the app, so the picker floats above the editor. It is drawn in a pass, not in
+        // `logic`: a hidden window's `logic` runs with no egui pass, where a window cannot be
+        // shown, and `draw` returns at once when no dialog is queued.
+        file_picker::draw(ui.ctx());
         // After the app: this is the one place that sees egui's CopyText before egui-winit
         // consumes it, and puts it on the system clipboard (see `clipboard::publish`).
         clipboard::publish(ui.ctx());

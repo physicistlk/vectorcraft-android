@@ -39,6 +39,10 @@
 //! image paste), but those need a format negotiation this module does not do yet: plain text is
 //! what every text field and every app's Paste command can take.
 
+use std::path::PathBuf;
+
+use craft::platform::clipboard::{ClipboardBackend, ClipboardError, ClipboardImage, Flavor};
+
 #[cfg(target_os = "android")]
 use std::cell::RefCell;
 
@@ -440,44 +444,58 @@ mod tests {
 /// the in-app clipboard as it is — it is not an error, because the copy itself worked.
 #[derive(Default)]
 pub struct SystemClipboard {
-    /// What [`set_text`] last wrote, for `holds_ours`.
+    /// What [`set_text`] last wrote, for [`owns`](ClipboardBackend::owns).
     last: Option<String>,
 }
 
-impl vectorcraft_ui_egui::SystemClipboard for SystemClipboard {
-    fn write(&mut self, flavours: &[vectorcraft_engine::cmd::clipboard::Flavour]) -> Result<(), String> {
-        use vectorcraft_engine::cmd::clipboard::TEXT;
+impl ClipboardBackend for SystemClipboard {
+    fn write(&mut self, flavors: &[Flavor]) -> Result<usize, ClipboardError> {
+        use craft::platform::clipboard::TEXT;
 
-        let Some(flavour) = flavours.iter().find(|flavour| flavour.mime == TEXT) else {
+        let Some((index, flavor)) = flavors.iter().enumerate().find(|(_, flavor)| flavor.mime == TEXT) else {
             // A copy with no text flavour (a shape, with Copy as SVG off) has nothing this
             // clipboard can carry; the in-app clipboard still has it, and an error status here
             // would be a complaint about a copy that worked.
-            return Ok(());
+            return Ok(0);
         };
-        let text = String::from_utf8_lossy(&flavour.data).into_owned();
+        let text = String::from_utf8_lossy(&flavor.data).into_owned();
         if text.is_empty() {
-            return Err("an empty copy leaves the clipboard alone".into());
+            // An empty copy leaves the clipboard alone, as the desktop's does.
+            return Ok(0);
         }
         set_text(&text);
         self.last = Some(text);
-        Ok(())
+        Ok(index)
     }
 
-    fn holds_ours(&mut self) -> bool {
-        self.last.is_some() && self.last == text()
-    }
-
-    fn read(&mut self, mimes: &[&'static str]) -> Option<vectorcraft_engine::cmd::clipboard::Flavour> {
-        use vectorcraft_engine::cmd::clipboard::{Flavour, TEXT};
-
+    fn read(&mut self, mimes: &[&str], limit: u64) -> Result<Option<Flavor>, ClipboardError> {
         if !mimes.iter().any(|mime| is_text(mime)) {
-            return None;
+            return Ok(None);
         }
-        text().map(|text| Flavour { mime: TEXT, data: text.into_bytes() })
+        let Some(text) = text() else {
+            return Ok(None);
+        };
+        if text.len() as u64 > limit {
+            return Err(ClipboardError::TooLarge { limit });
+        }
+        Ok(Some(Flavor::text(&text)))
     }
 
-    fn has(&mut self, mimes: &[&'static str]) -> bool {
+    fn read_image(&mut self, _limit: u64) -> Result<Option<ClipboardImage>, ClipboardError> {
+        Ok(None)
+    }
+
+    fn read_files(&mut self, _limit: usize) -> Result<Option<Vec<PathBuf>>, ClipboardError> {
+        Ok(None)
+    }
+
+    fn has(&mut self, mimes: &[&str]) -> bool {
         mimes.iter().any(|mime| is_text(mime)) && text().is_some()
+    }
+
+    fn owns(&mut self) -> Option<bool> {
+        let last = self.last.as_deref()?;
+        Some(text().as_deref() == Some(last))
     }
 }
 

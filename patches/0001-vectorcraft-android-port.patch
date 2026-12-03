@@ -1,15 +1,25 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 5c2bdbdbc..7c6a39f36 100644
+index ab96b1d6ee..5020bb5b82 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -6369,6 +6369,21 @@ dependencies = [
-  "ruzstd",
+@@ -6779,8 +6779,6 @@ dependencies = [
+ [[package]]
+ name = "rfd"
+ version = "0.17.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "20dafead71c16a34e1ff357ddefc8afc11e7d51d6d2b9fbd07eaa48e3e540220"
+ dependencies = [
+  "block2 0.6.2",
+  "dispatch2",
+@@ -8568,6 +8566,22 @@ dependencies = [
+  "vectorcraft-affinity",
  ]
  
 +[[package]]
 +name = "vectorcraft-android"
-+version = "0.24.1"
++version = "0.25.1"
 +dependencies = [
++ "craft",
 + "eframe",
 + "egui",
 + "jni",
@@ -23,8 +33,8 @@ index 5c2bdbdbc..7c6a39f36 100644
 +
  [[package]]
  name = "vectorcraft-apischema"
- version = "0.24.1"
-@@ -7732,7 +7747,6 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
+ version = "0.25.1"
+@@ -10066,7 +10080,6 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
  [[package]]
  name = "winit"
  version = "0.30.13"
@@ -33,12 +43,17 @@ index 5c2bdbdbc..7c6a39f36 100644
   "ahash",
   "android-activity",
 diff --git a/Cargo.toml b/Cargo.toml
-index b733a0f3b..a28cdc8ab 100644
+index 58c0be7fd2..aedc03696b 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -184,4 +184,4 @@ egui_system_font_provider = { git = "https://github.com/storytold/egui.git", rev
- eframe = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
- egui_demo_lib = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
- egui_inspection = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
+@@ -214,4 +214,9 @@ egui_system_font_provider = { git = "https://github.com/storytold/egui.git", rev
+ eframe = { git = "https://github.com/storytold/egui.git", rev = "14c39fed181756be6f357c284354e0ab55b64443" }
+ egui_demo_lib = { git = "https://github.com/storytold/egui.git", rev = "14c39fed181756be6f357c284354e0ab55b64443" }
+ egui_inspection = { git = "https://github.com/storytold/egui.git", rev = "14c39fed181756be6f357c284354e0ab55b64443" }
 -winit = { git = "https://github.com/storytold/winit.git", rev = "a517b3846ee8457d84ee4975110bfda6797c44dc" }
 +winit = { path = "vendor/winit" }
++# rfd has no Android backend at all (its `backend.rs` compiles no module for the target), so
++# the stock crate fails to build for aarch64-linux-android. `vendor/rfd` is 0.17.2 with one
++# added `#[cfg(target_os = "android")]` backend whose dialogs answer "cancelled"; the app
++# draws its own picker there. Desktop builds use the same source unchanged.
++rfd = { path = "vendor/rfd" }

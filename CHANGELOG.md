@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-02 — Upstream 0.25.1
+
+| | |
+|---|---|
+| APK | `vectorcraft-0.25.1-arm64-v8a-20261202.apk` — sha256 `d4f9787924a544f5fa034f28f096db241bab009f7db8ebd148061224bad59fde` (built 2026-12-02, locally signed) |
+| Upstream pin | `89be1ce0f3f7` — tag `v0.25.1` |
+| Package | `ai.storyteller.vectorcraft` — versionName `0.25.1`, versionCode `16783617`, minSdk 26, targetSdk 35 |
+| ABI | `arm64-v8a` only |
+| ELF page alignment | `0x4000` (16 KB) — Android 16 compatible |
+
+### Changed
+- Re-ported to upstream `0.25.1`. File dialogs now go through `craft::host::Files`: the port
+  supplies `src/files.rs` over its in-app egui picker (listings, readable-root probing and
+  "Show all files" kept), because `rfd` has no Android backend. The system clipboard carries
+  plain text through `craft::platform::clipboard::ClipboardBackend`. Share intents, text
+  input/IME, mouse buttons and the vendored `winit`/`rfd` trees are unchanged.
+
 ## 2026-11-28 — Rebuilt and republished (physical-mouse right-click round)
 
 | | |
