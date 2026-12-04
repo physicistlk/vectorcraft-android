@@ -264,6 +264,19 @@ pub fn android_main(app: winit::platform::android::activity::AndroidApp) {
             "VectorCraft",
             options,
             Box::new(|cc| {
+                // Install the craft-ui runtime, as the desktop shell does in its `app_creator`.
+                // The runtime holds the command registry, the window system and the per-frame
+                // `FrameInput`/`FrameOutput`; without it the UI paints from default state and every
+                // click or tap fires a command nothing handles. The sibling ports install it from
+                // their app crate; this port's app does not, so the shell must, or the tablet shows
+                // a UI that does not answer touch.
+                {
+                    let windows = Arc::new(craft::window::system::SystemWindows);
+                    let spec = craft::ui::InstallSpec::new(craft::host::target::ShellInfo::default(), windows)
+                        .app_id(vectorcraft_ui_egui::os_window::app_id());
+                    craft::ui::shell::embed::install(&cc.egui_ctx, spec, &vectorcraft_ui_egui::ui_fonts())
+                        .expect("the craft-ui runtime installs on a fresh context");
+                }
                 let mut app = VectorcraftApp::new(Session::new(), android_services());
                 // The host the app reads its services through: the file service is this
                 // port's picker (`files`), the clipboard is `Services::clipboard`, and the

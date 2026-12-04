@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-04 — Touch input fix (same upstream 0.25.1)
+
+| | |
+|---|---|
+| APK | `vectorcraft-0.25.1-arm64-v8a-20261204.apk` — sha256 `f03464c03d59817d235157576cd4b26ba4640f42c07968159bd3353eb6daefdb` (built 2026-12-04, locally signed) |
+| Upstream pin | `89be1ce0f3f7` — tag `v0.25.1` (unchanged) |
+| Package | `ai.storyteller.vectorcraft` — versionName `0.25.1`, versionCode `16783617`, minSdk 26, targetSdk 35 |
+| ABI | `arm64-v8a` only |
+| ELF page alignment | `0x4000` (16 KB) — Android 16 compatible |
+
+### Fixed
+- **The interface ignored every tap.** VectorCraft hosts the craft-ui runtime through
+  `craft::ui::shell::embed`, and the desktop shell calls `embed::install` once in its
+  `app_creator` before the app feeds the runtime from `raw_input_hook`/`ui`. The Android shell
+  built `VectorcraftApp` but never installed the runtime, so the window painted from default
+  state and every click fired a command nothing handled. The shell now installs it, with the
+  app's own `app_id` and the same `ShellInfo`/`SystemWindows` pair the sibling ports use.
+- The same fix, verified by hand on the tablet in PdfCraft (menu, file picker, folder chips), is
+  in `pdfcraft-android` v2026.12.04.
+
 ## 2026-12-02 — Upstream 0.25.1
 
 | | |
