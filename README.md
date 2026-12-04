@@ -109,7 +109,7 @@ release, which carries the signed `arm64-v8a` APK:
 - [lightcraft-android](https://github.com/physicistlk/lightcraft-android/releases/latest) — LightCraft 0.22.0
 - [pdfcraft-android](https://github.com/physicistlk/pdfcraft-android/releases/latest) — PdfCraft 0.23.2
 - [photocraft-android](https://github.com/physicistlk/photocraft-android/releases/latest) — PhotoCraft 0.23.1
-- [wordcraft-android](https://github.com/physicistlk/wordcraft-android/releases/latest) — WordCraft 0.19.1
+- [wordcraft-android](https://github.com/physicistlk/wordcraft-android/releases/latest) — WordCraft 0.20.0
 
 ## Credits and licence
 
