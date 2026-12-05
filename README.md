@@ -11,7 +11,7 @@ and egui interface, packaged as a NativeActivity APK for sideloading on arm64 de
 | Published APK | `vectorcraft-0.25.1-arm64-v8a-20261205.apk` — 106.1 MiB, arm64-v8a, signed (2026-12-05) |
 | APK sha256 | `d6ce7503f43e671fd4eec89ba8487b7ccdfed87c34ffa26741eecfead8ab034d` |
 | Upstream files changed | 2 files: `Cargo.toml` (the vendored `winit`/`rfd` paths) and `Cargo.lock` (their path packages and the new crate) — see [`patches/`](patches/); `vendor/winit/` and `vendor/rfd/` are shipped as directories, not in the patch |
-| New port crate | `apps/vectorcraft-android/` — 2542 lines of Rust plus resources |
+| New port crate | `apps/vectorcraft-android/` — 2562 lines of Rust plus resources |
 
 ## What this repository is
 
