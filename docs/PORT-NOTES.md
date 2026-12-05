@@ -14,6 +14,28 @@ This port predates the sibling ports in this set (PhotoCraft, WordCraft, PdfCraf
 DeckCraft), and the gaps listed at the end of this file are the reason the later ones are shaped the
 way they are.
 
+## 2026-12-05 — The command catalog reaches the runtime (`raw_input_hook`)
+
+**The complaint:** every tool button in the left rail painted the same "more" ellipsis, and
+long-pressing one listed `tool:lasso`, `tool:enclosingLasso`, `tool:polygonalLasso` instead of
+tool names.
+
+The rail draws a tool's own `RailTool::icon` when it has one, else the icon of the command the
+slot runs (`ui-panels/src/rails/flyout.rs`, `lead()`), and the app only gives a tool's command
+its icon in the catalog it builds each pass (`menus::model::refresh` →
+`FrameInput::commands(...)`). `commands::set_input` is the sole assignment of `board.app`, and
+its only caller is `craft::ui::shell::embed::before_input`, which the desktop
+(`apps/vectorcraft/src/app.rs`) and web (`apps/vectorcraft-web/src/web.rs`) shells call right
+after their own input hook. The Android shell called `inner.raw_input` and stopped, so the
+runtime kept its defaults: the commands still executed (a flyout row goes through
+`RailEvent::Select`, not the board), but their label fell back to the bare id and their icon to
+`IconId::new("more")`. The shell now makes the same
+`embed::before_input(ctx, |out| inner.frame_input(out))` call after its hook.
+
+`embed::logic` and `before_ui` are deliberately not added: the shell keeps its own `logic`
+(quit path, intents) and `ui` (picker, clipboard), and the catalog is the only thing
+`before_input` supplies that this port needs.
+
 ## 2026-10-31 — Preferences written while the app runs (`prefs_watch.rs`)
 
 VectorCraft previously saved its preferences only on the exit path, so a swipe from Recents could

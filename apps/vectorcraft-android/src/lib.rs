@@ -431,6 +431,13 @@ impl eframe::App for Shell {
         // presses here (see `clipboard::shortcuts`).
         clipboard::shortcuts(raw);
         self.inner.raw_input(ctx, raw);
+        // And last, the runtime, as the desktop and browser shells do: it hands the app what it
+        // accumulated since the last frame (fired commands, announcements) and keeps the
+        // `FrameInput` the app gives back — the command catalog with every command's label and
+        // icon, the command states and the host. Without it the runtime stays on its defaults, so
+        // no `AppCatalog` is installed: every `tool:` command resolves from its bare id, and the
+        // tool rail paints its "more" fallback instead of the tool's icon.
+        craft::ui::shell::embed::before_input(ctx, |out| self.inner.frame_input(out));
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

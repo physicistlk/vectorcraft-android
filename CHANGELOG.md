@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-05 — Command catalog installed (tool icons and command labels)
+
+| | |
+|---|---|
+| APK | `vectorcraft-0.25.1-arm64-v8a-20261205.apk` — sha256 `d6ce7503f43e671fd4eec89ba8487b7ccdfed87c34ffa26741eecfead8ab034d` (built 2026-12-05, locally signed) |
+| Upstream pin | `89be1ce0f3f7` — tag `v0.25.1` (unchanged) |
+| Package | `ai.storyteller.vectorcraft` — versionName `0.25.1`, versionCode `16783617`, minSdk 26, targetSdk 35 |
+| ABI | `arm64-v8a` only |
+| ELF page alignment | `0x4000` (16 KB) — Android 16 compatible |
+
+### Fixed
+- **Every tool-rail button painted the "more" ellipsis, and command rows showed raw ids.**
+  The desktop and browser shells call `craft::ui::shell::embed::before_input(ctx, |out|
+  app.frame_input(out))` immediately after their own input hook. That call is what pushes the
+  frame's `FrameInput` — including the `AppCatalog` that gives every command its label and its
+  icon — into the craft-ui runtime, where `commands::set_input` is the only thing that assigns
+  `board.app`. The Android shell called `inner.raw_input` and stopped there, so the runtime
+  stayed on its defaults. The `tool:*` commands still ran (a rail flyout row goes through
+  `RailEvent::Select`, not the command board), but they resolved from their bare id: the
+  flyout listed `tool:lasso`, `tool:enclosingLasso`, … and every rail button fell back to
+  `IconId::new("more")`. The shell now makes the same call after its own hook.
+- Verified on the tablet: the rail shows each tool's icon, the app menu bar (File … Help) is
+  restored, and the flyout reads "Direct Selection Tool (A)" / "Group Selection Tool".
+
 ## 2026-12-04 — Touch input fix (same upstream 0.25.1)
 
 | | |

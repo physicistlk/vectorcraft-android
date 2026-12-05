@@ -8,8 +8,8 @@ and egui interface, packaged as a NativeActivity APK for sideloading on arm64 de
 | Upstream project | [`storytold/vectorcraft`](https://github.com/storytold/vectorcraft) — Apache-2.0 OR MIT |
 | Pinned commit | `89be1ce0f3f7` (upstream version `0.25.1`) |
 | Android package | `ai.storyteller.vectorcraft` |
-| Published APK | `vectorcraft-0.25.1-arm64-v8a-20261204.apk` — 106.0 MiB, arm64-v8a, signed (2026-12-04) |
-| APK sha256 | `f03464c03d59817d235157576cd4b26ba4640f42c07968159bd3353eb6daefdb` |
+| Published APK | `vectorcraft-0.25.1-arm64-v8a-20261205.apk` — 106.1 MiB, arm64-v8a, signed (2026-12-05) |
+| APK sha256 | `d6ce7503f43e671fd4eec89ba8487b7ccdfed87c34ffa26741eecfead8ab034d` |
 | Upstream files changed | 2 files: `Cargo.toml` (the vendored `winit`/`rfd` paths) and `Cargo.lock` (their path packages and the new crate) — see [`patches/`](patches/); `vendor/winit/` and `vendor/rfd/` are shipped as directories, not in the patch |
 | New port crate | `apps/vectorcraft-android/` — 2542 lines of Rust plus resources |
 
