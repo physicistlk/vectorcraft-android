@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-27 — Upstream 0.27.0
+
+| | |
+|---|---|
+| APK | `vectorcraft-0.27.0-arm64-v8a-20261227.apk` — sha256 `47f3f19141d52cd73a4fa751d2b9cdf116146b88c4775b47c04885309e77abb8` (145.3 MiB, built 2026-12-27, locally signed) |
+| Upstream pin | `afcec8a0331eda50a9f2fd5063b6bf8b846bb099` — tag `v0.27.0` |
+| Package | `ai.storyteller.vectorcraft` — versionName `0.27.0`, versionCode `16784128`, minSdk 26, targetSdk 35 |
+| ABI | `arm64-v8a` only |
+| ELF page alignment | `0x4000` (16 KB) — Android 16 compatible |
+
+### Changed
+- Re-pinned to upstream `0.27.0` (`afcec8a0331eda50a9f2fd5063b6bf8b846bb099`). Regenerated
+  `patches/0001-vectorcraft-android-port.patch`: the same two upstream files (`Cargo.toml` and
+  `Cargo.lock`), now pointing `winit`/`rfd` at `vendor/` and adding `vectorcraft-android`
+  `0.27.0` to the lockfile. Verified to apply cleanly against a pristine `git archive` of the pin.
+- No shell source changes: both critical fixes are preserved and match the `0.27.0` desktop/web
+  APIs (`embed::install` in `app_creator`, `embed::before_input(ctx, |out| self.inner.frame_input(out))`
+  at the end of `raw_input_hook`).
+- `crates/cut/` (`Cargo.toml`, `src/device.rs`): dropped Android from the `nusb` target lists.
+  `nusb` 0.2.9 has no Android backend (`nusb::list_devices` is cfg'd out for Android), so the crate
+  did not compile for `aarch64-linux-android`. Android now takes the crate's existing "no USB
+  support" path (`vectorcraft_cut::device::USB == false`); serial, network and file cut ports are
+  unaffected.
+
 ## 2026-12-05 — Command catalog installed (tool icons and command labels)
 
 | | |

@@ -6,11 +6,11 @@ and egui interface, packaged as a NativeActivity APK for sideloading on arm64 de
 | | |
 |---|---|
 | Upstream project | [`storytold/vectorcraft`](https://github.com/storytold/vectorcraft) — Apache-2.0 OR MIT |
-| Pinned commit | `89be1ce0f3f7` (upstream version `0.25.1`) |
+| Pinned commit | `afcec8a0331eda50a9f2fd5063b6bf8b846bb099` (upstream version `0.27.0`) |
 | Android package | `ai.storyteller.vectorcraft` |
-| Published APK | `vectorcraft-0.25.1-arm64-v8a-20261205.apk` — 106.1 MiB, arm64-v8a, signed (2026-12-05) |
-| APK sha256 | `d6ce7503f43e671fd4eec89ba8487b7ccdfed87c34ffa26741eecfead8ab034d` |
-| Upstream files changed | 2 files: `Cargo.toml` (the vendored `winit`/`rfd` paths) and `Cargo.lock` (their path packages and the new crate) — see [`patches/`](patches/); `vendor/winit/` and `vendor/rfd/` are shipped as directories, not in the patch |
+| Published APK | `vectorcraft-0.27.0-arm64-v8a-20261227.apk` — 145.3 MiB, arm64-v8a, signed (2026-12-27) |
+| APK sha256 | `47f3f19141d52cd73a4fa751d2b9cdf116146b88c4775b47c04885309e77abb8` |
+| Upstream files changed | 4 files: `Cargo.toml` (the vendored `winit`/`rfd` paths), `Cargo.lock` (their path packages and the new crate), and `crates/cut/` (`Cargo.toml`, `src/device.rs`: drop Android from the `nusb` lists — nusb 0.2.9 has no Android backend) — see [`patches/`](patches/); `vendor/winit/` and `vendor/rfd/` are shipped as directories, not in the patch |
 | New port crate | `apps/vectorcraft-android/` — 2562 lines of Rust plus resources |
 
 ## What this repository is
@@ -37,7 +37,7 @@ JDK 21, and `cargo install cargo-apk`.
 ```bash
 git clone https://github.com/storytold/vectorcraft.git
 cd vectorcraft
-git fetch --depth 1 origin bcebabe3f
+git fetch --depth 1 origin afcec8a0331eda50a9f2fd5063b6bf8b846bb099
 git checkout FETCH_HEAD                        # the exact commit this port targets
 # this port changes no upstream file, so there is no patch to apply
 cp -r /path/to/vectorcraft-android apps/             # the shell crate from this repository

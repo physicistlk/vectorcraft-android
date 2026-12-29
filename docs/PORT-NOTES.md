@@ -1,7 +1,7 @@
 # Port notes — VectorCraft on Android
 
 Upstream: [`storytold/vectorcraft`](https://github.com/storytold/vectorcraft) @
-`bcebabe3f` (v0.19.0)
+`afcec8a0` (v0.27.0)
 Published APK: `vectorcraft-0.9.0-arm64-v8a-fonts.apk` (the v0.1.1 release, built from v0.9.0)
 
 **One upstream file is changed.** `Cargo.toml` resolves `winit` from `vendor/winit` instead of
@@ -13,6 +13,16 @@ picker *and* the font registration. There is deliberately nothing in `patches/`.
 This port predates the sibling ports in this set (PhotoCraft, WordCraft, PdfCraft, GridCraft,
 DeckCraft), and the gaps listed at the end of this file are the reason the later ones are shaped the
 way they are.
+
+## 2026-12-27 — Upstream 0.27.0: the Cut device module on Android
+
+Upstream 0.27.0's new `vectorcraft-cut` crate lists `target_os = "android"` in the `nusb` target
+lists of `crates/cut/Cargo.toml` and `crates/cut/src/device.rs`, but `nusb` 0.2.9 has no Android
+backend: `nusb::list_devices`, `DeviceInfo::bus_id` and `DeviceInfo::device_address` are cfg'd out
+for Android, so the crate failed to compile for `aarch64-linux-android`. The port drops Android from
+those lists so the crate takes its existing "no USB support" path (`device::USB == false`,
+`no_usb()`), exactly as it does on every system without a USB backend. The Cut dialog's Send still
+offers serial, network and file targets; USB cutters are shown as unavailable.
 
 ## 2026-12-05 — The command catalog reaches the runtime (`raw_input_hook`)
 
